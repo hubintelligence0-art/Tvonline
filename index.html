@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TV Online</title>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: url('https://png.pngtree.com/thumb_back/fh260/background/20211014/pngtree-news-tv-broadcast-technology-background-image_909022.png') center / cover no-repeat fixed;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      backdrop-filter: blur(60px);
+      background: rgba(0,0,0,0.35);
+      z-index: -1;
+    }
+
+    .tv-wrapper {
+      width: 100%;
+      max-width: 1200px;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .capa img {
+      width: 100%;
+      border-radius: 14px;
+    }
+
+    .player-container {
+      position: relative;
+      width: 100%;
+      height: 560px;
+      max-height: 70vh;
+      background: #000;
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .controls {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      display: flex;
+      gap: 12px;
+      z-index: 10;
+    }
+
+    .controls button {
+      background: rgba(0,0,0,0.6);
+      border: none;
+      color: #fff;
+      padding: 10px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    /* Etiquetas AO VIVO / Sem transmissão */
+    .status-overlay {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .live-badge,
+    .off-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      backdrop-filter: blur(8px);
+      background: rgba(0,0,0,0.7);
+    }
+
+    /* Verde para AO VIVO */
+    .live-badge {
+      background: linear-gradient(90deg,#00e676,#1de9b6);
+    }
+
+    .off-badge {
+      background: rgba(120,120,120,0.9);
+    }
+
+    footer {
+      position: fixed;
+      bottom: 10px;
+      left: 0;
+      right: 0;
+      width: 100%;
+      text-align: center;
+      font-size: 11px;
+      color: rgba(255,255,255,0.1); /* mais transparente */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 0 16px;
+      pointer-events: none;
+    }
+
+    footer .footer-main {
+      font-weight: 600;
+      opacity: 0.9;
+    }
+
+    footer .footer-sub {
+      opacity: 0.6;
+    }
+
+    @media (max-width: 768px) {
+      .tv-wrapper { grid-template-columns: 1fr; }
+      .player-container { height: 50vh; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="tv-wrapper">
+    <div class="capa">
+      <img id="capaVideo" alt="Capa do vídeo" />
+    </div>
+
+    <div class="player-container" id="playerBox">
+      <video id="tvPlayer" autoplay muted playsinline></video>
+
+      <!-- ETIQUETAS DE STATUS -->
+      <div class="status-overlay">
+        <span id="liveBadge" class="live-badge">AO VIVO</span>
+        <span id="offBadge" class="off-badge" style="display:none;">
+          Sem transmissão no momento
+        </span>
+      </div>
+
+      <div class="controls">
+        <button id="muteBtn">🔇</button>
+        <button id="fullBtn">⛶</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span class="footer-main">
+      Desenvolvido pela Frontspot com Engenharia Inteligente.
+    </span>
+    <span class="footer-sub">
+      Um sistema inovador e autônomo, sem custos de servidor.
+    </span>
+  </footer>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycby42F4WJ2JFDAU__V1BY5euvcEvBD-4YafsgMzwYbcuZYbp8iYuwCKYV7XH90-NY7t9aQ/exec";
+
+    const video = document.getElementById('tvPlayer');
+    const capa = document.getElementById('capaVideo');
+    const muteBtn = document.getElementById('muteBtn');
+    const fullBtn = document.getElementById('fullBtn');
+    const playerBox = document.getElementById('playerBox');
+    const liveBadge = document.getElementById('liveBadge');
+    const offBadge  = document.getElementById('offBadge');
+
+    let lastTime = 0;
+    let currentVideoUrl = '';
+
+    // Handler separado para o bloqueio de seek
+    function seekingHandler() {
+      video.currentTime = lastTime;
+    }
+
+    async function carregarVideo() {
+      const res = await fetch(API_URL + '?t=' + Date.now());
+      let data;
+
+      try {
+        data = await res.json();
+      } catch (e) {
+        // Erro ao ler JSON → mostra "sem transmissão"
+        if (liveBadge) liveBadge.style.display = 'none';
+        if (offBadge)  offBadge.style.display  = 'inline-flex';
+        console.error('Erro ao ler resposta da API:', e);
+        return;
+      }
+
+      // Se não vier status "ok", considera que não há transmissão
+      if (data.status !== 'ok') {
+        if (liveBadge) liveBadge.style.display = 'none';
+        if (offBadge)  offBadge.style.display  = 'inline-flex';
+        return;
+      }
+
+      // Aqui há transmissão normal
+      if (liveBadge) liveBadge.style.display = 'inline-flex';
+      if (offBadge)  offBadge.style.display  = 'none';
+
+      // Atualiza vídeo apenas se mudou a URL
+      if (data.video_url !== currentVideoUrl) {
+        currentVideoUrl = data.video_url;
+
+        // Remove listener de seeking temporariamente
+        video.removeEventListener('seeking', seekingHandler);
+
+        // Garante que o vídeo esteja muted antes de iniciar
+        video.muted = true;
+        video.src = data.video_url;
+        video.currentTime = Number(data.start_at) || 0;
+
+        await video.play().catch(() => {});
+
+        // Atualiza lastTime após carregar
+        lastTime = video.currentTime;
+
+        // Reanexa listener de seeking
+        video.addEventListener('seeking', seekingHandler);
+      }
+
+      // Atualiza a capa normalmente
+      if (data.capa) capa.src = data.capa;
+    }
+
+    // Controles
+    muteBtn.onclick = () => {
+      video.muted = !video.muted;
+      muteBtn.textContent = video.muted ? '🔇' : '🔊';
+    };
+
+    fullBtn.onclick = () => {
+      if (!document.fullscreenElement) {
+        playerBox.requestFullscreen().catch(err => console.log(err));
+      } else {
+        document.exitFullscreen();
+      }
+    };
+
+    // Bloqueio de seek
+    video.addEventListener('timeupdate', () => {
+      if (!video.seeking) lastTime = video.currentTime;
+    });
+    video.addEventListener('seeking', seekingHandler);
+
+    // Inicializa
+    carregarVideo();
+    setInterval(carregarVideo, 30000);
+
+    // Log de erro
+    video.addEventListener('error', (e) => {
+      console.error('Erro ao carregar o vídeo:', e);
+    });
+  </script>
+
+</body>
+</html>
